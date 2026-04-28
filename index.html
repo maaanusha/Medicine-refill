@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Healthcare Refill Agent — Demo Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">RX</div>
+        <div>
+          <div class="brand-title">Refill Agent</div>
+          <div class="brand-sub">Voice-first demo</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-section="overview">Overview</button>
+        <button class="nav-item" data-section="journey">Patient Journey</button>
+        <div class="nav-group">Building blocks</div>
+        <button class="nav-item" data-section="phone">Phone Normalizer</button>
+        <button class="nav-item" data-section="dob">DOB Parser</button>
+        <button class="nav-item" data-section="fuzzy">Med Disambiguation</button>
+        <button class="nav-item" data-section="retry">Retry Simulator</button>
+        <div class="nav-group">Failure modes</div>
+        <button class="nav-item" data-section="zero">Zero Results Tree</button>
+        <button class="nav-item" data-section="malformed">Malformed 200</button>
+        <button class="nav-item" data-section="lockout">DOB Lockout</button>
+        <div class="nav-group">Reference</div>
+        <button class="nav-item" data-section="soql">SOQL Queries</button>
+        <button class="nav-item" data-section="architecture">Architecture</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="stat-row">
+          <span>Tests passing</span><strong id="stat-tests">51 / 51</strong>
+        </div>
+        <div class="stat-row">
+          <span>Latency budget</span><strong>~2s / turn</strong>
+        </div>
+        <div class="stat-row">
+          <span>Modality</span><strong>Voice-first</strong>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- ============ OVERVIEW ============ -->
+      <section id="overview" class="section active">
+        <div class="section-head">
+          <h1>Healthcare Refill Agent</h1>
+          <p class="lede">A voice-first agent that helps patients request medication refills, with Salesforce as the system of record. This dashboard runs the actual logic — phone normalization, DOB parsing, retry/backoff, fuzzy med matching — live in the browser.</p>
+        </div>
+
+        <div class="cards">
+          <div class="card">
+            <div class="card-tag">Constraint 1</div>
+            <h3>HIPAA — fail closed</h3>
+            <p>Never confirm a patient exists to an unverified caller. Two failed DOB attempts → human handoff. Neutral language on every error path.</p>
+          </div>
+          <div class="card">
+            <div class="card-tag">Constraint 2</div>
+            <h3>Sub-2s response budget</h3>
+            <p>Voice-line patients hang up beyond 4s. Single parent-child SOQL instead of three round trips. Cumulative-wait ceiling on retries.</p>
+          </div>
+          <div class="card">
+            <div class="card-tag">Constraint 3</div>
+            <h3>Transcription tolerant</h3>
+            <p>STT produces "metaformin," "fifteenth of June nineteen eighty five." Fuzzy match in code (Levenshtein ≤ 2). Multi-format DOB parsing including spelled-out years and Spanish locale.</p>
+          </div>
+        </div>
+
+        <div class="section-head" style="margin-top: 2rem;">
+          <h2>What's interactive</h2>
+        </div>
+        <div class="cards two-col">
+          <div class="card link-card" data-jump="journey">
+            <h3>Patient Journey →</h3>
+            <p>Walk a complete refill from phone-in to confirmation. Click through each turn.</p>
+          </div>
+          <div class="card link-card" data-jump="zero">
+            <h3>Zero Results Tree →</h3>
+            <p>The four causes of an empty SOQL result and why each gets a different response.</p>
+          </div>
+          <div class="card link-card" data-jump="retry">
+            <h3>Retry Simulator →</h3>
+            <p>Watch backoff with jitter handle a flaky API. Toggle the failure mode.</p>
+          </div>
+          <div class="card link-card" data-jump="dob">
+            <h3>DOB Parser →</h3>
+            <p>Paste any format — numeric, spelled, voice transcription, Spanish — see what it normalizes to.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ PATIENT JOURNEY ============ -->
+      <section id="journey" class="section">
+        <div class="section-head">
+          <h1>Patient Journey</h1>
+          <p class="lede">Click through a complete refill flow. Each step shows what the agent says, what it's doing internally, and what could go wrong.</p>
+        </div>
+
+        <div class="journey-grid">
+          <div class="journey-controls">
+            <h3>Pick a patient</h3>
+            <div class="patient-picker">
+              <button class="patient-btn active" data-patient="jane">Jane Doe — Metformin x2</button>
+              <button class="patient-btn" data-patient="carlos">Carlos R. — Spanish, Lisinopril</button>
+              <button class="patient-btn" data-patient="sam">Sam K. — only controlled meds</button>
+              <button class="patient-btn" data-patient="ada">Ada B. — no active prescriptions</button>
+              <button class="patient-btn" data-patient="household">555-0102 — household (2 patients)</button>
+            </div>
+            <button id="journey-reset" class="btn-ghost">Reset journey</button>
+          </div>
+
+          <div class="journey-flow">
+            <div class="step" id="step-1">
+              <div class="step-num">1</div>
+              <div class="step-body">
+                <div class="step-title">Phone lookup</div>
+                <div class="agent-bubble" id="step-1-agent">Inbound call — running phone normalization + parent-child SOQL...</div>
+                <button class="btn" id="step-1-go">Run identification</button>
+                <pre class="step-trace" id="step-1-trace"></pre>
+              </div>
+            </div>
+
+            <div class="step" id="step-2">
+              <div class="step-num">2</div>
+              <div class="step-body">
+                <div class="step-title">DOB verification</div>
+                <div class="agent-bubble" id="step-2-agent">—</div>
+                <div class="input-row">
+                  <input id="step-2-input" placeholder="e.g. June 15 1985 or fifteenth of June nineteen eighty five" />
+                  <button class="btn" id="step-2-go">Submit DOB</button>
+                </div>
+                <div class="quick-fills">
+                  <span>Try:</span>
+                  <button class="chip" data-fill="June 15 1985">June 15 1985</button>
+                  <button class="chip" data-fill="fifteenth of June nineteen eighty five">spelled / voice</button>
+                  <button class="chip" data-fill="06/15/85">2-digit year</button>
+                  <button class="chip" data-fill="01/01/1990">wrong DOB (mismatch)</button>
+                </div>
+                <pre class="step-trace" id="step-2-trace"></pre>
+              </div>
+            </div>
+
+            <div class="step" id="step-3">
+              <div class="step-num">3</div>
+              <div class="step-body">
+                <div class="step-title">Medication selection</div>
+                <div class="agent-bubble" id="step-3-agent">—</div>
+                <div class="input-row">
+                  <input id="step-3-input" placeholder='e.g. "metformin" or "metaformin" (transcription typo)' />
+                  <button class="btn" id="step-3-go">Submit medication</button>
+                </div>
+                <div class="quick-fills">
+                  <span>Try:</span>
+                  <button class="chip" data-fill-med="metformin">metformin</button>
+                  <button class="chip" data-fill-med="metaformin">metaformin (typo)</button>
+                  <button class="chip" data-fill-med="lisinopril">lisinopril</button>
+                  <button class="chip" data-fill-med="advil">unknown drug</button>
+                </div>
+                <pre class="step-trace" id="step-3-trace"></pre>
+              </div>
+            </div>
+
+            <div class="step" id="step-4">
+              <div class="step-num">4</div>
+              <div class="step-body">
+                <div class="step-title">Submit refill</div>
+                <div class="agent-bubble" id="step-4-agent">—</div>
+                <div class="input-row">
+                  <label class="select-label">Simulate API:
+                    <select id="step-4-mode">
+                      <option value="ok">200 OK (happy path)</option>
+                      <option value="503-1">503 once, then OK</option>
+                      <option value="503-all">503 always (exhaust retries)</option>
+                      <option value="malformed">200 malformed body</option>
+                      <option value="400">400 (non-retryable)</option>
+                    </select>
+                  </label>
+                  <button class="btn" id="step-4-go">Submit refill</button>
+                </div>
+                <pre class="step-trace" id="step-4-trace"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ PHONE ============ -->
+      <section id="phone" class="section">
+        <div class="section-head">
+          <h1>Phone Normalizer</h1>
+          <p class="lede">SOQL has no native phone normalization. Equality match on <code>Preferred_Phone__c</code> only works if the field is stored in canonical form. Inputs come in many shapes; we normalize to E.164 before querying.</p>
+        </div>
+        <div class="tool">
+          <input id="phone-input" placeholder="Try: (555) 123-4567 or +1 555.123.4567" />
+          <button class="btn" id="phone-go">Normalize</button>
+          <div class="result-row">
+            <div class="result-label">Result</div>
+            <code id="phone-result">—</code>
+          </div>
+          <div class="quick-fills">
+            <span>Try:</span>
+            <button class="chip" data-phone="(555) 123-4567">(555) 123-4567</button>
+            <button class="chip" data-phone="555.123.4567">555.123.4567</button>
+            <button class="chip" data-phone="+1 555 123 4567">+1 555 123 4567</button>
+            <button class="chip" data-phone="1-555-123-4567">1-555-123-4567</button>
+            <button class="chip" data-phone="555">555 (too short)</button>
+            <button class="chip" data-phone="abc">abc (garbage)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ DOB ============ -->
+      <section id="dob" class="section">
+        <div class="section-head">
+          <h1>DOB Parser</h1>
+          <p class="lede">Patients on a voice line will say their DOB in any of a dozen formats. The parser handles numeric, English/Spanish spelled, and voice-transcribed inputs. <strong>Fail closed</strong>: anything ambiguous returns null, never a guess.</p>
+        </div>
+        <div class="tool">
+          <div class="input-row">
+            <input id="dob-input" placeholder="Try any format" />
+            <select id="dob-locale">
+              <option value="en">English (MM/DD)</option>
+              <option value="es">Spanish (DD/MM)</option>
+            </select>
+            <button class="btn" id="dob-go">Parse</button>
+          </div>
+          <div class="result-row">
+            <div class="result-label">Normalized</div>
+            <code id="dob-result">—</code>
+          </div>
+          <div class="quick-fills">
+            <span>Try:</span>
+            <button class="chip" data-dob="1985-06-15">ISO</button>
+            <button class="chip" data-dob="June 15, 1985">June 15, 1985</button>
+            <button class="chip" data-dob="fifteenth of June nineteen eighty five">spelled / voice</button>
+            <button class="chip" data-dob="06/15/87">2-digit year</button>
+            <button class="chip" data-dob="15 de junio de 1985" data-locale="es">Spanish spelled</button>
+            <button class="chip" data-dob="03/05/1985" data-locale="es">Spanish DD/MM</button>
+            <button class="chip" data-dob="02/29/1985">invalid leap day</button>
+            <button class="chip" data-dob="not a date">garbage</button>
+            <button class="chip" data-dob="01/01/2099">future date</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ FUZZY ============ -->
+      <section id="fuzzy" class="section">
+        <div class="section-head">
+          <h1>Medication Disambiguation</h1>
+          <p class="lede">"I need a refill for my Metformin" — but the patient has both 500mg and 1000mg active. STT produces variants like "metaformin" and "met formin." Fuzzy match in code (Levenshtein ≤ 2 on the leading drug name), then disambiguate strength conversationally.</p>
+        </div>
+        <div class="tool">
+          <div class="muted">Patient's active non-controlled meds:</div>
+          <ul id="fuzzy-meds" class="med-list"></ul>
+          <div class="input-row">
+            <input id="fuzzy-input" placeholder="What did the patient say?" />
+            <button class="btn" id="fuzzy-go">Match</button>
+          </div>
+          <div class="result-row">
+            <div class="result-label">Agent says</div>
+            <div id="fuzzy-result" class="agent-bubble">—</div>
+          </div>
+          <div class="quick-fills">
+            <span>Try:</span>
+            <button class="chip" data-fuzzy="metformin">metformin (2 matches)</button>
+            <button class="chip" data-fuzzy="metaformin">metaformin (typo)</button>
+            <button class="chip" data-fuzzy="lisinopril">lisinopril (1 match)</button>
+            <button class="chip" data-fuzzy="advil">advil (no match)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ RETRY ============ -->
+      <section id="retry" class="section">
+        <div class="section-head">
+          <h1>Retry Simulator</h1>
+          <p class="lede">Exponential backoff with jitter, max 3 attempts, hard ceiling at ~4s cumulative wait — patients on a phone line won't wait longer. Idempotency key stays stable across retries so the API can dedupe.</p>
+        </div>
+        <div class="tool">
+          <div class="input-row">
+            <label class="select-label">Failure mode:
+              <select id="retry-mode">
+                <option value="ok">Always succeed</option>
+                <option value="503-1">503 once, then OK</option>
+                <option value="503-2">503 twice, then OK</option>
+                <option value="503-all">503 always</option>
+                <option value="400">400 (non-retryable)</option>
+              </select>
+            </label>
+            <button class="btn" id="retry-go">Run</button>
+          </div>
+          <pre class="step-trace" id="retry-trace">Click "Run" to simulate.</pre>
+        </div>
+      </section>
+
+      <!-- ============ ZERO RESULTS ============ -->
+      <section id="zero" class="section">
+        <div class="section-head">
+          <h1>Zero Results Decision Tree</h1>
+          <p class="lede">When Query B returns zero medications, there are <strong>four</strong> possible causes — and each one needs a different patient-facing response. The fourth case (only controlled meds) is the silent failure: the filter hid them all.</p>
+        </div>
+
+        <div class="zero-grid">
+          <div class="zero-case" data-cause="no_meds">
+            <h4>Patient has no meds at all</h4>
+            <p class="muted small">Medication__c records: 0</p>
+          </div>
+          <div class="zero-case" data-cause="all_inactive">
+            <h4>All meds are inactive</h4>
+            <p class="muted small">Active__c = false on every record</p>
+          </div>
+          <div class="zero-case" data-cause="all_controlled">
+            <h4>Only controlled meds (silent filter)</h4>
+            <p class="muted small">Filter hid them — most dangerous case</p>
+          </div>
+          <div class="zero-case" data-cause="permissions">
+            <h4>Permissions / network failure</h4>
+            <p class="muted small">200 OK but rows look suspicious</p>
+          </div>
+        </div>
+
+        <div class="result-row" style="margin-top:1.5rem;">
+          <div class="result-label">Agent response</div>
+          <div id="zero-result" class="agent-bubble">Click a case above to see the agent's response and the next action.</div>
+        </div>
+        <pre class="step-trace" id="zero-trace"></pre>
+      </section>
+
+      <!-- ============ MALFORMED ============ -->
+      <section id="malformed" class="section">
+        <div class="section-head">
+          <h1>Malformed 200 Response</h1>
+          <p class="lede">The trickiest error case. The API returned 200 — but the body is empty or malformed. Did the refill go through? <strong>Don't blindly retry</strong> — you might double-submit a prescription. Use idempotency keys + a verification read.</p>
+        </div>
+
+        <div class="tool">
+          <div class="muted">Simulate the flow:</div>
+          <button class="btn" id="malformed-go">Submit refill (API returns 200 + empty body)</button>
+          <pre class="step-trace" id="malformed-trace"></pre>
+        </div>
+
+        <div class="callout">
+          <div class="callout-title">Why this matters</div>
+          <p>If the agent retries naively, the patient ends up with two refills filed for the same prescription. The verification read against <code>Refill__c</code> in the last 60 seconds — using the same idempotency key — is the safe move.</p>
+        </div>
+      </section>
+
+      <!-- ============ LOCKOUT ============ -->
+      <section id="lockout" class="section">
+        <div class="section-head">
+          <h1>DOB Verification Lockout</h1>
+          <p class="lede">Two failed DOB attempts → lockout for 30 minutes → human handoff with neutral language. Never reveal whether the patient exists.</p>
+        </div>
+
+        <div class="tool">
+          <div class="muted">Record DOB on file: <code>1985-06-15</code></div>
+          <div class="input-row">
+            <input id="lockout-input" placeholder="Enter a DOB" />
+            <button class="btn" id="lockout-go">Submit</button>
+            <button class="btn-ghost" id="lockout-reset">Reset session</button>
+          </div>
+          <div class="result-row">
+            <div class="result-label">Agent says</div>
+            <div id="lockout-result" class="agent-bubble">—</div>
+          </div>
+          <div class="result-row">
+            <div class="result-label">Session state</div>
+            <code id="lockout-state">{ failed_attempts: 0, locked_until: null }</code>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SOQL ============ -->
+      <section id="soql" class="section">
+        <div class="section-head">
+          <h1>SOQL Queries</h1>
+          <p class="lede">The three queries the agent uses, with the edge cases that motivate each design choice.</p>
+        </div>
+
+        <div class="query-card">
+          <div class="query-header"><strong>Query A</strong> — Patient lookup by phone</div>
+          <pre class="code">SELECT Id, Name, MRN__c, DOB__c, Preferred_Language__c
+FROM Patient__c
+WHERE Preferred_Phone__c = :normalizedPhone
+LIMIT 5</pre>
+          <ul class="edge-list">
+            <li><strong>Phone normalization</strong> — input arrives as <code>(555) 123-4567</code>, <code>+1 555 123 4567</code>; normalize to E.164 before querying.</li>
+            <li><strong>Zero matches</strong> — ask for spelled name + DOB; escalate after 2 misses.</li>
+            <li><strong>Multiple matches</strong> — household / shared phone. Disambiguate with first name + DOB before reading PHI.</li>
+            <li><strong>LIMIT 5</strong> caps cost; >5 → dirty data, escalate.</li>
+            <li>Phone match alone is <strong>never</strong> authentication.</li>
+          </ul>
+        </div>
+
+        <div class="query-card">
+          <div class="query-header"><strong>Query B</strong> — Active, non-controlled medications</div>
+          <pre class="code">SELECT Id, Name, Directions__c, Last_Filled_On__c, Pharmacy_Name__c
+FROM Medication__c
+WHERE Patient__c = :patientId
+  AND Active__c = true
+  AND Controlled__c = false
+ORDER BY Last_Filled_On__c DESC NULLS LAST</pre>
+          <ul class="edge-list">
+            <li><strong>Stale Active__c</strong> — checkbox can lag reality; warn if last fill > 180 days.</li>
+            <li><strong>Null last fill</strong> — never filled; clarify "is this your first refill?"</li>
+            <li><strong>Performance</strong> — collapse with Query A into one parent-child relationship query.</li>
+            <li><strong>Zero results</strong> is not one case — see the decision tree.</li>
+          </ul>
+        </div>
+
+        <div class="query-card">
+          <div class="query-header"><strong>Query C</strong> — Disambiguation: "I need Metformin"</div>
+          <pre class="code">SELECT Id, Name, Directions__c, Last_Filled_On__c
+FROM Medication__c
+WHERE Patient__c = :patientId
+  AND Active__c = true
+  AND Controlled__c = false
+  AND Name LIKE 'Metformin%'
+ORDER BY Last_Filled_On__c DESC</pre>
+          <ul class="edge-list">
+            <li><strong>Match fuzzily in code</strong> (Levenshtein ≤ 2) — STT produces "metaformin," "met formin."</li>
+            <li><strong>One match</strong> → confirm strength + directions before submitting.</li>
+            <li><strong>Two matches</strong> → read strengths in order, ask which.</li>
+            <li><strong>Three+ matches</strong> → cap audible options; offer human handoff.</li>
+            <li><strong>Zero matches</strong> → don't say "you don't take that" (PHI risk); ask patient to check the bottle.</li>
+          </ul>
+        </div>
+
+        <div class="query-card highlight">
+          <div class="query-header"><strong>Production query</strong> — Single round trip (Part 3 mitigation)</div>
+          <pre class="code">SELECT Id, Name, MRN__c, DOB__c, Preferred_Language__c,
+  (SELECT Id, Name, Directions__c, Last_Filled_On__c,
+          Pharmacy_Name__c, Active__c, Controlled__c
+   FROM Medications__r
+   WHERE Active__c = true AND Controlled__c = false
+   ORDER BY Last_Filled_On__c DESC NULLS LAST)
+FROM Patient__c
+WHERE Preferred_Phone__c = :phone
+LIMIT 5</pre>
+          <p class="muted">One parent-child query replaces three sequential round trips. Single highest-leverage latency fix.</p>
+        </div>
+      </section>
+
+      <!-- ============ ARCHITECTURE ============ -->
+      <section id="architecture" class="section">
+        <div class="section-head">
+          <h1>Architecture</h1>
+          <p class="lede">Module boundaries and the patient journey wire diagram.</p>
+        </div>
+
+        <div class="arch-flow">
+          <div class="arch-stage">
+            <div class="stage-num">1</div>
+            <div class="stage-title">Identify</div>
+            <div class="stage-desc">Phone → normalize → parent-child SOQL</div>
+          </div>
+          <div class="arch-arrow">→</div>
+          <div class="arch-stage">
+            <div class="stage-num">2</div>
+            <div class="stage-title">Verify</div>
+            <div class="stage-desc">DOB normalize → match → lockout state machine</div>
+          </div>
+          <div class="arch-arrow">→</div>
+          <div class="arch-stage">
+            <div class="stage-num">3</div>
+            <div class="stage-title">Select</div>
+            <div class="stage-desc">Fuzzy match → disambiguate → confirm</div>
+          </div>
+          <div class="arch-arrow">→</div>
+          <div class="arch-stage">
+            <div class="stage-num">4</div>
+            <div class="stage-title">Submit</div>
+            <div class="stage-desc">Retry w/ idempotency → verify on ambiguous</div>
+          </div>
+        </div>
+
+        <div class="cards two-col" style="margin-top:2rem;">
+          <div class="card">
+            <h3>retry.py</h3>
+            <p>Decorator with exponential backoff + jitter, cumulative-wait ceiling, idempotency-key passthrough. Retryable status codes are policy.</p>
+          </div>
+          <div class="card">
+            <h3>dob_verify.py</h3>
+            <p>Multi-format normalizer (numeric, English/Spanish spelled, voice). Lockout state machine. Audit log records outcomes, not PHI.</p>
+          </div>
+          <div class="card">
+            <h3>salesforce_client.py</h3>
+            <p>Phone normalizer to E.164. Single parent-child SOQL. Fuzzy med matcher (Levenshtein on leading drug name). Injectable executor for tests.</p>
+          </div>
+          <div class="card">
+            <h3>refill_orchestrator.py</h3>
+            <p>Composes the four stages. All patient-facing strings centralized for compliance review and translation. Branches encode the decision trees.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
